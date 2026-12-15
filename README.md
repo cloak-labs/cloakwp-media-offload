@@ -48,8 +48,12 @@ This package uses the `wordpress-muplugin` Composer type. Set a Composer install
 1. Add the package to your Composer project:
 
    ```sh
-   composer require cloakwp/media-offload:dev-main
+   composer require cloakwp/media-offload:dev-dev
    ```
+
+   The shared-bucket features below are on the `dev` branch. Pin the reviewed
+   revision in the consuming project's lock file. Version `0.2.0-beta.2`
+   lacks `publicSources()` and the example's delivery check.
 
 2. Make sure that WordPress loads the plugin file.
 3. Add the PHP configuration in the next section.
@@ -147,6 +151,11 @@ On multisite, `->siteIds([2, 5])` restricts transfers, manifest access, scans, a
 A database copy keeps the URLs and object keys of existing attachments. New attachments use the write prefix of the current environment. Use a shared bucket and stable media URL during development. Share an authoring WordPress database or refresh each developer’s database to get the same attachment IDs and metadata.
 
 At launch, assign the existing bucket to production and revoke development write credentials. Point nonproduction writers at a separate bucket. Public URLs in copied records still render. Configure `publicSources([$productionReader->identity() => $productionReader])` with a read-only S3 adapter to restore copied production images for editing. For manifests written before storage identities were recorded, also key that adapter by the old HTTPS media URL. To suspend transfers while keeping existing media readable, configure `writes(false)`.
+
+The second bucket can start empty. An unchanged attachment keeps its original
+URL. An edit that creates a new revision writes the new files into the current
+environment's bucket. A subsequent database push to production could carry
+references to development-only objects. Publish those assets separately.
 
 The plugin does not copy the database. It does not move objects between buckets. It does not delete objects when a user deletes an attachment. Keep an independent backup and a restore procedure for each environment.
 
