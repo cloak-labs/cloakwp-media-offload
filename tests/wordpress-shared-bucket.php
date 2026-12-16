@@ -134,6 +134,29 @@ try {
     $integration->run($sameNameId);
     expect_shared($offloader->current($sameNameId) && !get_post_meta($sameNameId, Offloader::PENDING, true), 'Queue recovery did not publish the missing job');
 
+    // After first launch the DB still references the original bucket. Only
+    // changed revisions should land in the new development store.
+    $state['storage'] = 'fixture|original';
+    update_post_meta($id, Offloader::META, $state);
+    $preview = new LocalStorage($root . '/preview');
+    $writer = new Offloader(new Config($preview, 'https://preview.example.test', 'preview/local',
+        publicSources: [$state['storage'] => $storage]));
+    foreach ($state['files'] as $file => $entry) { unlink(dirname($upload['file']) . '/' . $file); }
+    expect_shared(wp_get_attachment_url($id) === $cloudUrl, 'Changing writers changed an existing URL');
+    shared_failure(fn() => $offloader->restore($id), 'No read adapter');
+    expect_shared($writer->restore($id) === count($state['files']), 'Restore from the original bucket failed');
+    expect_shared($writer->offload($id) === $state && !is_dir($root . '/preview'), 'Unchanged files were copied to preview');
+    imagefill($image, 0, 0, 0x774411);
+    expect_shared(imagepng($image, $upload['file']), 'Could not edit the fixture');
+    $edited = $writer->offload($id, refresh: true);
+    expect_shared($edited['url'] === 'https://preview.example.test' && str_starts_with($edited['directory'], 'preview/local/'),
+        'The new revision did not use the preview writer');
+    expect_shared($preview->inspect($edited['files'][$edited['main']]['key'])['sha256'] === hash_file('sha256', $upload['file']),
+        'Preview bytes do not match the edit');
+    foreach ($state['files'] as $entry) {
+        expect_shared($storage->inspect($entry['key'])['sha256'] === $entry['sha256'], 'The edit changed an original object');
+    }
+
     $lease = Lease::acquire('fixture');
     expect_shared($lease !== null, 'The first worker could not acquire its lock');
     try { expect_shared(Lease::acquire('fixture') === null, 'A second worker acquired the same lock'); }
